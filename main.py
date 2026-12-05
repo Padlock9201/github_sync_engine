@@ -82,6 +82,21 @@ PROVIDER_CONFIG = {
     },
 }
 
+TOKEN_GUIDE_TEXT = (
+    "[b][color=#3FB950]1. GITHUB (Personal Access Token)[/color][/b]\n"
+    "• Open GitHub -> [b]Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens[/b].\n"
+    "• Tap [b]Generate new token[/b], choose your target repository under [b]Repository access[/b].\n"
+    "• Under [b]Repository permissions[/b], set [b]Contents[/b] to [b]Read and write[/b].\n"
+    "• Copy the token (`github_pat_...`) and paste it directly or save it in a local `.txt` file outside your repo.\n\n"
+    "[b][color=#66ADFF]2. GOOGLE DRIVE (Access Token or OAuth JSON)[/color][/b]\n"
+    "• [b]Quick Test Token:[/b] Open [b]developers.google.com/oauthplayground[/b], select [b]Drive API v3 -> https://www.googleapis.com/auth/drive.file[/b] (or `.../auth/drive`), click [b]Authorize APIs[/b], then [b]Exchange authorization code for tokens[/b] and copy the [b]Access token[/b] (`ya29...`).\n"
+    "• [b]Long-Term Auto-Refresh JSON:[/b] Create an OAuth Client ID (Desktop App) in Google Cloud Console and save a `.json` file containing `client_id`, `client_secret`, and `refresh_token`.\n\n"
+    "[b][color=#62B8FE]3. ONEDRIVE (Microsoft Graph Token or OAuth JSON)[/color][/b]\n"
+    "• [b]Quick Test Token:[/b] Open [b]developer.microsoft.com/graph/graph-explorer[/b], sign in with your Personal or School/Work account, click [b]Modify permissions[/b], consent to [b]Files.ReadWrite[/b] (or `Files.ReadWrite.All`), then open the [b]Access token[/b] tab and copy it.\n"
+    "• [b]Tenant Setting:[/b] Keep [b]common[/b] for Personal Microsoft accounts, or use [b]organizations[/b] for School/Work accounts.\n"
+    "• [b]Long-Term Auto-Refresh JSON:[/b] Register an app in Microsoft Entra ID and save a `.json` file with `client_id`, `refresh_token`, and optional `client_secret`."
+)
+
 ARABIC_CHAR_RE = re.compile(
     r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]"
 )
@@ -424,6 +439,60 @@ def make_styled_input(text="", hint="", password=False, height=38) -> TextInput:
     )
 
 
+class TokenGuidePopup(Popup):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.title = "How to Get Cloud Tokens & OAuth JSON"
+        self.title_color = COL_TEXT_PRIMARY
+        self.title_size = "15sp"
+        self.separator_color = COL_BORDER
+        self.background = ""
+        self.background_color = COL_CARD
+        self.size_hint = (0.94, 0.84)
+
+        root = BoxLayout(orientation="vertical", padding=dp(10), spacing=dp(8))
+
+        guide_card = ModernCard(
+            bg_color=COL_CARD_INNER,
+            border_color=COL_BORDER,
+            radius=10,
+            padding=[dp(10), dp(8)],
+        )
+        scroll = ScrollView(size_hint_y=1)
+        guide_lbl = Label(
+            text=TOKEN_GUIDE_TEXT,
+            markup=True,
+            font_size="12sp",
+            color=COL_TEXT_PRIMARY,
+            size_hint_y=None,
+            halign="left",
+            valign="top",
+        )
+        guide_lbl.bind(
+            width=lambda instance, value: setattr(instance, "text_size", (value, None)),
+            texture_size=lambda instance, value: setattr(
+                instance, "height", value[1] + dp(16)
+            ),
+        )
+        scroll.add_widget(guide_lbl)
+        guide_card.add_widget(scroll)
+        root.add_widget(guide_card)
+
+        close_btn = PillButton(
+            text="Close Guide",
+            bold=True,
+            font_size="13.5sp",
+            size_hint_y=None,
+            height=dp(42),
+            fill_color=COL_BTN_BLUE,
+            border_color=COL_BORDER_FOCUS,
+        )
+        close_btn.bind(on_press=self.dismiss)
+        root.add_widget(close_btn)
+
+        self.content = root
+
+
 class PathPickerPopup(Popup):
     def __init__(
         self,
@@ -663,7 +732,7 @@ class FolderUploaderLayout(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.orientation = "vertical"
-        self.padding = [dp(12), dp(9)]
+        self.padding = [dp(12), dp(8)]
         self.spacing = dp(7)
         self._is_running = False
         self._token_visible = False
@@ -675,15 +744,15 @@ class FolderUploaderLayout(BoxLayout):
             border_color=COL_BORDER,
             radius=12,
             size_hint_y=None,
-            height=dp(54),
+            height=dp(62),
             padding=[dp(12), dp(7)],
             orientation="vertical",
-            spacing=dp(2),
+            spacing=dp(3),
         )
-        top_title_row = BoxLayout(size_hint_y=None, height=dp(22), spacing=dp(8))
+        top_title_row = BoxLayout(size_hint_y=None, height=dp(24), spacing=dp(6))
         title_lbl = Label(
             text="GitSync Cloud Studio",
-            font_size="16.5sp",
+            font_size="16sp",
             bold=True,
             color=COL_TEXT_PRIMARY,
             halign="left",
@@ -691,16 +760,27 @@ class FolderUploaderLayout(BoxLayout):
         )
         title_lbl.bind(size=title_lbl.setter("text_size"))
 
+        help_btn = PillButton(
+            text="Token Guide",
+            font_size="10.5sp",
+            bold=True,
+            size_hint=(None, None),
+            size=(dp(84), dp(22)),
+            fill_color=COL_BTN_BLUE,
+            border_color=COL_BORDER_FOCUS,
+        )
+        help_btn.bind(on_press=self.open_token_guide)
+
         ver_badge = ModernCard(
             bg_color=COL_EMERALD_DIM,
             border_color=COL_EMERALD_TXT,
             radius=8,
             size_hint=(None, None),
-            size=(dp(56), dp(21)),
+            size=(dp(52), dp(22)),
         )
         ver_lbl = Label(
-            text="v1.2.1",
-            font_size="11sp",
+            text="v1.2.2",
+            font_size="10.5sp",
             bold=True,
             color=COL_EMERALD_TXT,
             halign="center",
@@ -709,14 +789,15 @@ class FolderUploaderLayout(BoxLayout):
         ver_badge.add_widget(ver_lbl)
 
         top_title_row.add_widget(title_lbl)
+        top_title_row.add_widget(help_btn)
         top_title_row.add_widget(ver_badge)
 
         self.subtitle_lbl = Label(
             text="Designed and programmed by Mr.T  •  Differential Git SHA-1 Sync",
-            font_size="10.5sp",
+            font_size="10sp",
             color=COL_TEXT_MUTED,
             size_hint_y=None,
-            height=dp(15),
+            height=dp(22),
             halign="left",
             valign="middle",
         )
@@ -784,7 +865,7 @@ class FolderUploaderLayout(BoxLayout):
             tabs_card.add_widget(btn)
         self.add_widget(tabs_card)
 
-        form_scroll = ScrollView(size_hint_y=None, height=dp(266))
+        form_scroll = ScrollView(size_hint_y=None, height=dp(276))
         form_stack = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
@@ -797,8 +878,8 @@ class FolderUploaderLayout(BoxLayout):
             border_color=COL_BORDER,
             radius=12,
             size_hint_y=None,
-            height=dp(194),
-            padding=[dp(10), dp(8)],
+            height=dp(206),
+            padding=[dp(10), dp(9)],
             orientation="vertical",
             spacing=dp(5),
         )
@@ -845,8 +926,7 @@ class FolderUploaderLayout(BoxLayout):
         self.dynamic_fields_box = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            height=dp(96),
-            spacing=dp(4),
+            height=dp(106),
         )
         self.provider_card.add_widget(self.dynamic_fields_box)
 
@@ -869,6 +949,12 @@ class FolderUploaderLayout(BoxLayout):
             hint="common / organizations / consumers",
             height=36,
         )
+
+        self._provider_containers = {
+            "github": self._build_github_fields(),
+            "gdrive": self._build_gdrive_fields(),
+            "onedrive": self._build_onedrive_fields(),
+        }
 
         form_stack.add_widget(self.provider_card)
 
@@ -975,7 +1061,7 @@ class FolderUploaderLayout(BoxLayout):
         )
         self.log_scroll = ScrollView(size_hint_y=1)
         self.log_label = Label(
-            text="Ready. Choose GitHub, Google Drive, or OneDrive, enter credentials, and tap Sync.",
+            text="Ready. Choose GitHub, Google Drive, or OneDrive, enter credentials (tap 'Token Guide' for help), and tap Sync.",
             font_size="11.5sp",
             color=COL_TEXT_MUTED,
             size_hint_y=None,
@@ -1011,6 +1097,82 @@ class FolderUploaderLayout(BoxLayout):
         lbl.bind(size=lbl.setter("text_size"))
         return lbl
 
+    def _build_github_fields(self) -> BoxLayout:
+        box = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(106), spacing=dp(4))
+
+        row1_lbls = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(8))
+        row1_lbls.add_widget(self._make_field_label("REPO OWNER"))
+        row1_lbls.add_widget(self._make_field_label("REPOSITORY NAME"))
+        box.add_widget(row1_lbls)
+
+        row1 = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(8))
+        row1.add_widget(self.owner_input)
+        row1.add_widget(self.repo_input)
+        box.add_widget(row1)
+
+        row2_lbls = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(8))
+        row2_lbls.add_widget(self._make_field_label("BRANCH", size_hint_x=0.36))
+        row2_lbls.add_widget(
+            self._make_field_label("TARGET SUBFOLDER (OPTIONAL)", size_hint_x=0.64)
+        )
+        box.add_widget(row2_lbls)
+
+        row2 = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(8))
+        self.branch_input.size_hint_x = 0.36
+        self.prefix_input.size_hint_x = 0.64
+        row2.add_widget(self.branch_input)
+        row2.add_widget(self.prefix_input)
+        box.add_widget(row2)
+        return box
+
+    def _build_gdrive_fields(self) -> BoxLayout:
+        box = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(106), spacing=dp(4))
+        box.add_widget(
+            self._make_field_label("TARGET GOOGLE DRIVE FOLDER (PATH OR id:<FOLDER_ID>)")
+        )
+        box.add_widget(self.gdrive_folder_input)
+
+        hint_lbl = Label(
+            text="Tip: Leave folder blank for My Drive root, or use 'id:<FolderID>' for shared folders.",
+            font_size="10.5sp",
+            color=COL_TEXT_MUTED,
+            size_hint_y=None,
+            height=dp(34),
+            halign="left",
+            valign="middle",
+        )
+        hint_lbl.bind(size=hint_lbl.setter("text_size"))
+        box.add_widget(hint_lbl)
+        return box
+
+    def _build_onedrive_fields(self) -> BoxLayout:
+        box = BoxLayout(orientation="vertical", size_hint_y=None, height=dp(106), spacing=dp(4))
+
+        row_lbls = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(8))
+        row_lbls.add_widget(self._make_field_label("TARGET ONEDRIVE FOLDER", size_hint_x=0.66))
+        row_lbls.add_widget(self._make_field_label("TENANT", size_hint_x=0.34))
+        box.add_widget(row_lbls)
+
+        row_vals = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(8))
+        self.onedrive_folder_input.size_hint_x = 0.66
+        self.onedrive_tenant_input.size_hint_x = 0.34
+        row_vals.add_widget(self.onedrive_folder_input)
+        row_vals.add_widget(self.onedrive_tenant_input)
+        box.add_widget(row_vals)
+
+        hint_lbl = Label(
+            text="Supports Personal ('common') & School/Work ('organizations') OneDrive accounts.",
+            font_size="10.5sp",
+            color=COL_TEXT_MUTED,
+            size_hint_y=None,
+            height=dp(34),
+            halign="left",
+            valign="middle",
+        )
+        hint_lbl.bind(size=hint_lbl.setter("text_size"))
+        box.add_widget(hint_lbl)
+        return box
+
     def select_provider(self, provider_key: str):
         if self._is_running:
             return
@@ -1029,87 +1191,27 @@ class FolderUploaderLayout(BoxLayout):
         self.sync_btn.set_style(cfg["fill"], cfg["border"], COL_TEXT_PRIMARY)
         self.progress_bar.set_bar_color(cfg["border"])
 
-        self.dynamic_fields_box.clear_widgets()
-
         if provider_key == "github":
             self.token_field_lbl.text = "GITHUB PERSONAL ACCESS TOKEN"
             self.token_input.hint_text = "Paste fine-grained token (runtime only)"
             self.token_file_input.hint_text = "Optional local token/JSON file path (outside repo)"
-
-            row1_lbls = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(8))
-            row1_lbls.add_widget(self._make_field_label("REPO OWNER"))
-            row1_lbls.add_widget(self._make_field_label("REPOSITORY NAME"))
-            self.dynamic_fields_box.add_widget(row1_lbls)
-
-            row1 = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(8))
-            row1.add_widget(self.owner_input)
-            row1.add_widget(self.repo_input)
-            self.dynamic_fields_box.add_widget(row1)
-
-            row2_lbls = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(8))
-            row2_lbls.add_widget(self._make_field_label("BRANCH", size_hint_x=0.36))
-            row2_lbls.add_widget(
-                self._make_field_label("TARGET SUBFOLDER (OPTIONAL)", size_hint_x=0.64)
-            )
-            self.dynamic_fields_box.add_widget(row2_lbls)
-
-            row2 = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(8))
-            self.branch_input.size_hint_x = 0.36
-            self.prefix_input.size_hint_x = 0.64
-            row2.add_widget(self.branch_input)
-            row2.add_widget(self.prefix_input)
-            self.dynamic_fields_box.add_widget(row2)
-
         elif provider_key == "gdrive":
             self.token_field_lbl.text = "GOOGLE DRIVE ACCESS TOKEN OR OAUTH JSON"
             self.token_input.hint_text = "Paste Bearer token or OAuth refresh JSON"
             self.token_file_input.hint_text = "Or pick local gdrive_token.json / token.txt file"
-
-            self.dynamic_fields_box.add_widget(
-                self._make_field_label("TARGET GOOGLE DRIVE FOLDER (PATH OR id:<FOLDER_ID>)")
-            )
-            self.dynamic_fields_box.add_widget(self.gdrive_folder_input)
-
-            hint_lbl = Label(
-                text="Tip: Leave folder blank for My Drive root, or use 'id:<FolderID>' for shared folders.",
-                font_size="10.5sp",
-                color=COL_TEXT_MUTED,
-                size_hint_y=None,
-                height=dp(32),
-                halign="left",
-                valign="middle",
-            )
-            hint_lbl.bind(size=hint_lbl.setter("text_size"))
-            self.dynamic_fields_box.add_widget(hint_lbl)
-
         elif provider_key == "onedrive":
             self.token_field_lbl.text = "ONEDRIVE GRAPH TOKEN OR OAUTH JSON"
             self.token_input.hint_text = "Paste Microsoft Graph token or OAuth refresh JSON"
             self.token_file_input.hint_text = "Or pick local onedrive_token.json / token.txt file"
 
-            row_lbls = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(8))
-            row_lbls.add_widget(self._make_field_label("TARGET ONEDRIVE FOLDER", size_hint_x=0.66))
-            row_lbls.add_widget(self._make_field_label("TENANT", size_hint_x=0.34))
-            self.dynamic_fields_box.add_widget(row_lbls)
+        self.dynamic_fields_box.clear_widgets()
+        target_container = self._provider_containers[provider_key]
+        if target_container.parent is not None:
+            target_container.parent.remove_widget(target_container)
+        self.dynamic_fields_box.add_widget(target_container)
 
-            row_vals = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(8))
-            self.onedrive_folder_input.size_hint_x = 0.66
-            self.onedrive_tenant_input.size_hint_x = 0.34
-            row_vals.add_widget(self.onedrive_folder_input)
-            row_vals.add_widget(self.onedrive_tenant_input)
-            self.dynamic_fields_box.add_widget(row_vals)
-
-            hint_lbl = Label(
-                text="Supports Personal ('common') & School/Work ('organizations') OneDrive accounts.",
-                font_size="10.5sp",
-                color=COL_TEXT_MUTED,
-                size_hint_y=None,
-                height=dp(32),
-                halign="left",
-                valign="middle",
-            )
-            hint_lbl.bind(size=hint_lbl.setter("text_size"))
-            self.dynamic_fields_box.add_widget(hint_lbl)
+    def open_token_guide(self, *_args):
+        TokenGuidePopup().open()
 
     def _toggle_token_visibility(self, *_args):
         self._token_visible = not self._token_visible
@@ -1211,7 +1313,7 @@ class FolderUploaderLayout(BoxLayout):
             self.status_label.color = COL_STAT_FAILED_TXT
             self._set_display_text(
                 self.status_label,
-                f"Missing credentials — Enter {PROVIDER_CONFIG[provider]['label']} token or file",
+                f"Missing credentials — Enter {PROVIDER_CONFIG[provider]['label']} token or tap 'Token Guide'",
             )
             return
 
