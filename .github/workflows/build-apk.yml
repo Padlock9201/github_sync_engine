@@ -72,8 +72,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.buildozer
-          key: android-sdk-v5-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: android-sdk-v5-${{ runner.os }}-
+          key: android-sdk-v6-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: android-sdk-v6-${{ runner.os }}-
 
       - name: Pre-install Android SDK API 33 and Build-Tools 33.0.2
         run: |
@@ -85,9 +85,24 @@ jobs:
             unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$SDK_ROOT/cmdline-tools"
             mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           fi
-          ln -sf "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
-          yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+
+          REAL_SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          WRAPPER_SDKMANAGER="$SDK_ROOT/tools/bin/sdkmanager"
+          rm -f "$WRAPPER_SDKMANAGER"
+          cat > "$WRAPPER_SDKMANAGER" <<EOF
+          #!/usr/bin/env bash
+          for arg in "\$@"; do
+            if [ "\$arg" = "build-tools;38.0.0rc1" ]; then
+              echo "Skipping unavailable build-tools;38.0.0rc1; using build-tools;33.0.2"
+              exit 0
+            fi
+          done
+          exec "$REAL_SDKMANAGER" "\$@"
+          EOF
+          chmod +x "$WRAPPER_SDKMANAGER"
+
+          yes | "$REAL_SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          yes | "$REAL_SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
       - name: Build APK
@@ -115,7 +130,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.buildozer
-          key: android-sdk-v5-${{ runner.os }}-${{ github.run_id }}
+          key: android-sdk-v6-${{ runner.os }}-${{ github.run_id }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
