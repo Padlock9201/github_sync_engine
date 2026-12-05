@@ -27,7 +27,7 @@ source.exclude_exts = spec
 source.exclude_dirs = tests, bin, .git, .github, __pycache__
 
 # (str) Application versioning
-version = 1.2.1
+version = 1.2.2
 
 # (list) Application requirements
 requirements = python3,kivy,openssl,requests,certifi,urllib3,charset-normalizer,idna,android,pyjnius
