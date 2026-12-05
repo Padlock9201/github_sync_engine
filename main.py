@@ -3,6 +3,7 @@
 # Designed and programmed by Mr.T
 # =============================================================================
 
+import json
 from pathlib import Path
 import re
 import threading
@@ -129,6 +130,19 @@ def has_arabic(text: str) -> bool:
     return bool(ARABIC_CHAR_RE.search(text or ""))
 
 
+def _flush_arabic_run(result: list[str], arabic_run: list[str]) -> None:
+    if not arabic_run:
+        return
+    trailing_spaces: list[str] = []
+    while arabic_run and arabic_run[-1].isspace():
+        trailing_spaces.append(arabic_run.pop())
+    if arabic_run:
+        result.append("".join(reversed(arabic_run)))
+        arabic_run.clear()
+    if trailing_spaces:
+        result.append("".join(reversed(trailing_spaces)))
+
+
 def shape_arabic_for_kivy(text: str) -> str:
     if not text or not has_arabic(text):
         return text
@@ -159,20 +173,18 @@ def shape_arabic_for_kivy(text: str) -> str:
 
     result: list[str] = []
     arabic_run: list[str] = []
-    run_pattern = re.compile(r"[\u0600-\u06FF\uFE70-\uFEFF\s]")
+    arabic_glyph_re = re.compile(r"[\u0600-\u06FF\uFE70-\uFEFF]")
 
     for ch in shaped_chars:
-        if run_pattern.match(ch):
+        if arabic_glyph_re.match(ch):
+            arabic_run.append(ch)
+        elif ch.isspace() and arabic_run:
             arabic_run.append(ch)
         else:
-            if arabic_run:
-                result.append("".join(reversed(arabic_run)))
-                arabic_run.clear()
+            _flush_arabic_run(result, arabic_run)
             result.append(ch)
 
-    if arabic_run:
-        result.append("".join(reversed(arabic_run)))
-
+    _flush_arabic_run(result, arabic_run)
     return "".join(result)
 
 
@@ -193,6 +205,21 @@ def find_arabic_font() -> str | None:
         if path.exists() and path.is_file() and path.suffix.lower() == ".ttf":
             return str(path)
     return None
+
+
+def _load_github_token_from_file(file_path_str: str) -> str:
+    raw_content = Path(file_path_str).read_text(encoding="utf-8").strip()
+    if not raw_content:
+        raise ValueError("Selected GitHub token file is empty.")
+    if raw_content.startswith("{"):
+        parsed = json.loads(raw_content)
+        if isinstance(parsed, dict):
+            for key in ("token", "access_token", "github_token", "pat"):
+                val = parsed.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        raise ValueError("JSON file does not contain a valid 'token' or 'access_token' field.")
+    return raw_content
 
 
 class ModernCard(BoxLayout):
@@ -525,11 +552,11 @@ class PathPickerPopup(Popup):
             self._open_dir(parent)
 
     def _open_dir(self, target: Path):
-        resolved = target.resolve()
-        if not resolved.exists() or not resolved.is_dir():
-            self.path_label.text = f"Unavailable: {target}"
-            return
         try:
+            resolved = target.resolve()
+            if not resolved.exists() or not resolved.is_dir():
+                self.path_label.text = f"Unavailable: {target}"
+                return
             list(resolved.iterdir())
         except OSError as exc:
             self.path_label.text = f"Access denied: {exc}"
@@ -672,7 +699,7 @@ class FolderUploaderLayout(BoxLayout):
             size=(dp(56), dp(21)),
         )
         ver_lbl = Label(
-            text="v1.2.0",
+            text="v1.2.1",
             font_size="11sp",
             bold=True,
             color=COL_EMERALD_TXT,
@@ -1007,7 +1034,7 @@ class FolderUploaderLayout(BoxLayout):
         if provider_key == "github":
             self.token_field_lbl.text = "GITHUB PERSONAL ACCESS TOKEN"
             self.token_input.hint_text = "Paste fine-grained token (runtime only)"
-            self.token_file_input.hint_text = "Optional local token file path (outside repo)"
+            self.token_file_input.hint_text = "Optional local token/JSON file path (outside repo)"
 
             row1_lbls = BoxLayout(size_hint_y=None, height=dp(14), spacing=dp(8))
             row1_lbls.add_widget(self._make_field_label("REPO OWNER"))
@@ -1245,51 +1272,52 @@ class FolderUploaderLayout(BoxLayout):
         def handle_progress(current: int, total: int, line: str):
             Clock.schedule_once(lambda _dt: self._on_ui_progress(current, total, line), 0)
 
-        provider = params["provider"]
-        excluded: set[Path] = set()
-        cleaned_token_file = params["token_file"].strip().strip('"').strip("'")
-        if cleaned_token_file:
-            excluded.add(Path(cleaned_token_file))
+        try:
+            provider = params["provider"]
+            excluded: set[Path] = set()
+            cleaned_token_file = params["token_file"].strip().strip('"').strip("'")
+            if cleaned_token_file:
+                excluded.add(Path(cleaned_token_file))
 
-        if provider == "github":
-            token_val = params["raw_token"]
-            if not token_val and cleaned_token_file:
-                try:
-                    token_val = Path(cleaned_token_file).read_text(encoding="utf-8").strip()
-                except OSError as exc:
-                    report = {"counts": {"created": 0, "updated": 0, "skipped": 0, "failed": 1}, "logs": [f"[ERROR] {exc}"]}
-                    Clock.schedule_once(lambda _dt: self._on_ui_complete(report), 0)
-                    return
+            if provider == "github":
+                token_val = params["raw_token"]
+                if not token_val and cleaned_token_file:
+                    token_val = _load_github_token_from_file(cleaned_token_file)
 
-            report = run_folder_upload(
-                local_folder=params["folder"],
-                owner=params["owner"],
-                repo=params["repo"],
-                token=token_val,
-                branch=params["branch"],
-                remote_prefix=params["prefix"],
-                on_progress=handle_progress,
-                excluded_files=excluded,
-            )
-        elif provider == "gdrive":
-            report = run_gdrive_upload(
-                local_folder=params["folder"],
-                credential_input=params["raw_token"],
-                credential_file=params["token_file"],
-                remote_folder_path=params["gdrive_folder"],
-                on_progress=handle_progress,
-                excluded_files=excluded,
-            )
-        else:
-            report = run_onedrive_upload(
-                local_folder=params["folder"],
-                credential_input=params["raw_token"],
-                credential_file=params["token_file"],
-                remote_folder_path=params["onedrive_folder"],
-                tenant=params["onedrive_tenant"],
-                on_progress=handle_progress,
-                excluded_files=excluded,
-            )
+                report = run_folder_upload(
+                    local_folder=params["folder"],
+                    owner=params["owner"],
+                    repo=params["repo"],
+                    token=token_val,
+                    branch=params["branch"],
+                    remote_prefix=params["prefix"],
+                    on_progress=handle_progress,
+                    excluded_files=excluded,
+                )
+            elif provider == "gdrive":
+                report = run_gdrive_upload(
+                    local_folder=params["folder"],
+                    credential_input=params["raw_token"],
+                    credential_file=params["token_file"],
+                    remote_folder_path=params["gdrive_folder"],
+                    on_progress=handle_progress,
+                    excluded_files=excluded,
+                )
+            else:
+                report = run_onedrive_upload(
+                    local_folder=params["folder"],
+                    credential_input=params["raw_token"],
+                    credential_file=params["token_file"],
+                    remote_folder_path=params["onedrive_folder"],
+                    tenant=params["onedrive_tenant"],
+                    on_progress=handle_progress,
+                    excluded_files=excluded,
+                )
+        except Exception as exc:
+            report = {
+                "counts": {"created": 0, "updated": 0, "skipped": 0, "failed": 1},
+                "logs": [f"[ERROR] {type(exc).__name__}: {exc}"],
+            }
 
         Clock.schedule_once(lambda _dt: self._on_ui_complete(report), 0)
 
@@ -1347,9 +1375,10 @@ class FolderUploaderLayout(BoxLayout):
                 f"Sync Complete — {total_processed} files processed",
             )
 
-        if logs and self.log_label.text == "Starting folder scan and sync...":
-            full_log = "\n".join(str(x) for x in logs)
+        if logs:
+            full_log = "\n".join(str(entry) for entry in logs)
             self._set_display_text(self.log_label, full_log)
+            self.log_scroll.scroll_y = 0
 
         self._is_running = False
         self.sync_btn.disabled = False
