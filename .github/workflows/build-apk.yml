@@ -40,12 +40,40 @@ jobs:
           python -m pip install --upgrade pip
           pip install "buildozer==1.6.0" "cython==0.29.34" setuptools
 
+      - name: Configure buildozer.spec SDK and Build-Tools versions
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          spec_path = Path("buildozer.spec")
+          text = spec_path.read_text(encoding="utf-8")
+
+          replacements = {
+              "android.api": "33",
+              "android.minapi": "21",
+              "android.ndk": "25b",
+              "android.buildtools_version": "33.0.2",
+          }
+
+          for key, val in replacements.items():
+              pattern = rf"(?m)^#?\s*{re.escape(key)}\s*=.*$"
+              line = f"{key} = {val}"
+              if re.search(pattern, text):
+                  text = re.sub(pattern, line, text, count=1)
+              else:
+                  text = re.sub(r"(?m)^\[app\]\s*$", f"[app]\n{line}", text, count=1)
+
+          spec_path.write_text(text, encoding="utf-8")
+          EOF
+          grep -E "^android\.(api|minapi|ndk|buildtools_version)" buildozer.spec
+
       - name: Restore Android SDK/NDK cache
         uses: actions/cache/restore@v4
         with:
           path: ~/.buildozer
-          key: android-sdk-v2-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: android-sdk-v2-${{ runner.os }}-
+          key: android-sdk-v3-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: android-sdk-v3-${{ runner.os }}-
 
       - name: Build APK
         env:
@@ -72,7 +100,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.buildozer
-          key: android-sdk-v2-${{ runner.os }}-${{ github.run_id }}
+          key: android-sdk-v3-${{ runner.os }}-${{ github.run_id }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
