@@ -178,7 +178,11 @@ def shape_arabic_for_kivy(text: str) -> str:
 
 def find_arabic_font() -> str | None:
     base_dir = Path(__file__).resolve().parent
+    assets_dir = base_dir / "assets"
     candidates = [
+        assets_dir / "myfont.ttf",
+        assets_dir / "NotoNaskhArabic-Regular.ttf",
+        assets_dir / "Amiri-Regular.ttf",
         base_dir / "myfont.ttf",
         base_dir / "NotoNaskhArabic-Regular.ttf",
         base_dir / "Amiri-Regular.ttf",
