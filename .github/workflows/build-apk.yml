@@ -72,21 +72,22 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.buildozer
-          key: android-sdk-v4-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: android-sdk-v4-${{ runner.os }}-
+          key: android-sdk-v5-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: android-sdk-v5-${{ runner.os }}-
 
       - name: Pre-install Android SDK API 33 and Build-Tools 33.0.2
         run: |
           SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK_ROOT/cmdline-tools"
+          mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/tools/bin"
           if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             curl -sSL -o "$RUNNER_TEMP/cmdline-tools.zip" \
               "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
             unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$SDK_ROOT/cmdline-tools"
             mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           fi
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+          ln -sf "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
+          yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          yes | "$SDK_ROOT/tools/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
             "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
       - name: Build APK
@@ -114,7 +115,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.buildozer
-          key: android-sdk-v4-${{ runner.os }}-${{ github.run_id }}
+          key: android-sdk-v5-${{ runner.os }}-${{ github.run_id }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
