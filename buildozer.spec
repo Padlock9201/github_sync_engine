@@ -1,12 +1,12 @@
 # =============================================================================
-# buildozer.spec - Android Packaging Configuration (v1.2.0)
+# buildozer.spec - Android Packaging Configuration (v1.2.1)
 # Designed and programmed by Mr.T
 # =============================================================================
 
 [app]
 
 # (str) Title of your application
-title = GitSync
+title = GitSync Cloud Studio
 
 # (str) Package name
 package.name = gitsync
@@ -27,10 +27,10 @@ source.exclude_exts = spec
 source.exclude_dirs = tests, bin, .git, .github, __pycache__
 
 # (str) Application versioning
-version = 1.2.0
+version = 1.2.1
 
 # (list) Application requirements
-requirements = python3,kivy,openssl,requests,certifi,urllib3,charset-normalizer,idna,arabic-reshaper,python-bidi,android,pyjnius
+requirements = python3,kivy,openssl,requests,certifi,urllib3,charset-normalizer,idna,android,pyjnius
 
 # (str) Presplash of the application
 presplash.filename = %(source.dir)s/assets/icon.png
@@ -83,8 +83,8 @@ android.accept_sdk_license = True
 # (str) Android logcat filters to use
 android.logcat_filters = *:S python:D
 
-# (list) The Android archs to build for
-android.archs = arm64-v8a
+# (list) The Android archs to build for (64-bit + 32-bit compatibility)
+android.archs = arm64-v8a, armeabi-v7a
 
 # (bool) enables Android auto backup feature
 android.allow_backup = True
