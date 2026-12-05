@@ -15,6 +15,20 @@
 
 ---
 
+## Download & Install (Android APK)
+
+1. **Download the APK:**
+   - Open the **Releases** section on the right side of this repository (or open the latest green **Build APK** run under the **Actions** tab and scroll down to **Artifacts**).
+   - Download the APK package (`GitHubFolderSync-APK.zip` from Actions, or the `.apk` file directly from Releases) to your Android device.
+2. **Extract & Install:**
+   - If you downloaded the `.zip` artifact, extract it in your device's **Downloads** folder or file manager.
+   - Tap the `.apk` file to begin installation. If prompted by Android, enable **Install unknown apps** for your browser or file manager.
+3. **Grant Storage Permissions:**
+   - Launch **GitHub Folder Sync** and allow storage access when requested.
+   - To sync folders across shared internal storage (`/storage/emulated/0/...`), open Android **Settings → Apps → Special app access → All files access** and enable access for **GitHub Folder Sync**.
+
+---
+
 ## Project Structure
 
 ```text
@@ -44,7 +58,7 @@ For maximum security, **never commit your GitHub token** to this repository.
 
 ---
 
-## Running Locally (Android / Pydroid 3)
+## Running from Source (Android / Pydroid 3)
 
 1. Install **Pydroid 3** on your Android device.
 2. Ensure `requests` and `kivy` are installed via Pydroid's Pip manager.
@@ -59,10 +73,8 @@ This repository is pre-configured to build a debug or signed release APK automat
 
 1. Push changes to the `main` branch or open the **Actions** tab on GitHub and run **Build APK** manually via `workflow_dispatch`.
 2. *(Optional)* To produce a signed release APK instead of a debug build, add `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` under **Settings → Secrets and variables → Actions**.
-3. Once the workflow completes, download the compiled `.apk` from the **Artifacts** section of the workflow run.
+3. Once the workflow completes, download the compiled `.apk` from the **Artifacts** section of the workflow run—or push a version tag (e.g., `v1.0.0`) to publish the `.apk` automatically to **GitHub Releases**.
 
 ---
-
-## Author
 
 Designed and programmed by **Mr.T**.
