@@ -1,80 +1,57 @@
-# GitHub Folder Sync
+# GitSync Cloud Studio (`v1.2.0`)
 
-**GitHub Folder Sync** is a lightweight, touch-friendly Android application built with Python and Kivy that synchronizes local directories directly to a GitHub repository. Designed for mobile workflows, it uses the GitHub Contents API with Git blob SHA verification to upload only new or modified files, includes full Arabic text shaping and font support, and builds automatically via GitHub Actions.
+A lightweight, touch-friendly Android & Python Kivy multi-cloud folder synchronization utility supporting **GitHub**, **Google Drive**, and **Microsoft OneDrive** with differential hash verification—uploading only new or modified files while skipping unchanged files.
+
+*Designed and programmed by Mr.T*
 
 ---
 
 ## Features
 
-- **Smart Differential Sync:** Computes local Git blob SHA-1 hashes (`blob <size>\0<content>`) and compares them against remote repository files, skipping unchanged files to save bandwidth and API calls.
-- **Touch-Friendly Directory Browser:** Built-in folder picker popup with quick-jump shortcuts (`0/ Root`, `Documents`, `.. Up`) tailored for Android storage navigation.
-- **Arabic & Bilingual UI Support:** Bundles custom `.ttf` typography (`myfont.ttf`) alongside a built-in pure-Python Arabic presentation-form shaper for clean, connected right-to-left folder and file names without external C-extension dependencies.
-- **Security-First Token Handling:** Never stores credentials in source code or repository files. Supports runtime paste input or reading a fine-grained Personal Access Token from a private local file outside the repository.
-- **Non-Blocking Background Engine:** Runs directory scanning, hashing, and API uploads on a background worker thread with live progress bar updates and detailed per-file status logs (`Created`, `Updated`, `Skipped`, `Failed`).
-- **Automated Cloud APK Builds:** Includes a complete Buildozer configuration and GitHub Actions CI pipeline to compile and package Android APKs automatically.
+- **Multi-Cloud Support:**
+  - **GitHub (`github_sync_engine.py`):** Differential **Git Blob SHA-1** verification against remote branch trees, supporting custom branches and target subfolders.
+  - **Google Drive (`gdrive_sync_engine.py`):** Differential **MD5 checksum** verification (`md5Checksum`), **2 MiB resumable chunked uploads** for low-RAM Android devices, slash-separated folder paths or shared folder IDs (`id:<FOLDER_ID>`), and automatic OAuth2 token renewal.
+  - **Microsoft OneDrive (`onedrive_sync_engine.py`):** Differential **QuickXorHash**, **SHA-256**, and **SHA-1** verification supporting both **Personal OneDrive** (`common` / `consumers`) and **School/Work OneDrive** (`organizations` / tenant ID), with 320 KiB-aligned upload sessions for files larger than 4 MiB.
+- **Modern Dark UI & Arabic RTL Support (`main.py`):** Elevated card-based Kivy interface with live progress telemetry, four-metric counters (**Created**, **Updated**, **Skipped**, **Failed**), touch-friendly file/folder browser, and built-in contextual Arabic letter shaping (`shape_arabic_for_kivy`).
+- **Android Storage Permission Helper (`android_permissions.py`):** Automatically handles Android 11+ **All files access** (`MANAGE_EXTERNAL_STORAGE`) and legacy runtime storage permissions.
+- **Security-First Architecture (`sync_security.py`):** Zero hardcoded secrets, runtime token or external credential file loading, automatic exclusion of `.env` / token / key files during folder scans, path traversal protection, and automatic log redaction.
 
 ---
 
-## Download & Install (Android APK)
+## Quick Start (Pydroid 3 / Desktop Python)
 
-1. **Download the APK:**
-   - Open the **Releases** section on the right side of this repository (or open the latest green **Build APK** run under the **Actions** tab and scroll down to **Artifacts**).
-   - Download the APK package (`GitHubFolderSync-APK.zip` from Actions, or the `.apk` file directly from Releases) to your Android device.
-2. **Extract & Install:**
-   - If you downloaded the `.zip` artifact, extract it in your device's **Downloads** folder or file manager.
-   - Tap the `.apk` file to begin installation. If prompted by Android, enable **Install unknown apps** for your browser or file manager.
-3. **Grant Storage Permissions:**
-   - Launch **GitHub Folder Sync** and allow storage access when requested.
-   - To sync folders across shared internal storage (`/storage/emulated/0/...`), open Android **Settings → Apps → Special app access → All files access** and enable access for **GitHub Folder Sync**.
+1. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
+   *(On **Pydroid 3**, Kivy is pre-installed; install `requests` via the Pip menu.)*
+2. Run the app:
+   ```bash
+   python main.py
+   ```
+3. Choose **GitHub**, **Google Drive**, or **OneDrive**, paste your runtime token (or select an external token/JSON file stored outside the synced folder), pick your local folder, and tap **Sync**.
 
 ---
 
 ## Project Structure
 
 ```text
-github_sync_engine/
-├── .github/
-│   └── workflows/
-│       └── build-apk.yml       # GitHub Actions workflow for automated APK builds
-├── .gitignore                  # Excludes build artifacts, caches, and token files
-├── buildozer.spec              # Buildozer Android packaging configuration
-├── github_sync_engine.py       # Core GitHub Contents API & Git SHA sync engine
-├── main.py                     # Kivy mobile UI, folder picker, and Arabic shaper
-├── myfont.ttf                  # Bundled TrueType font supporting Arabic glyphs
-└── README.md                   # Project documentation
+GitSync_Cloud_Studio_v1.2.0_MrT/
+├── main.py                    # Multi-cloud Kivy front end & Arabic RTL shaper
+├── github_sync_engine.py      # Differential GitHub REST API sync backend
+├── gdrive_sync_engine.py      # Differential Google Drive API v3 sync backend
+├── onedrive_sync_engine.py    # Differential Microsoft Graph OneDrive backend
+├── sync_security.py           # Input sanitization, secret loader & log redactor
+├── android_permissions.py     # Android 11+ & legacy storage permission helper
+├── requirements.txt           # Python package dependencies
+├── buildozer.spec             # Android APK packaging configuration (v1.2.0)
+├── assets/
+│   └── icon.png               # Application launcher & presplash icon
+├── .gitignore                 # Excludes secrets, tokens, cache & build artifacts
+├── README.md                  # Repository overview
+└── GITHUB_PUBLISH_GUIDE.md    # Step-by-step GitHub publishing & security guide
 ```
 
 ---
 
-## Security & Token Setup
-
-For maximum security, **never commit your GitHub token** to this repository.
-
-1. Generate a **Fine-Grained Personal Access Token** on GitHub with **Contents: Read and write** permission scoped only to your target repository.
-2. Store the token securely in a password manager (such as Bitwarden).
-3. When using the app on Android, either:
-   - Paste the token directly into the **GitHub Token** password field at runtime, **or**
-   - Save it in a private file outside your synced folders (e.g., `/data/user/0/ru.iiec.pydroid3/files/gh_token.txt`) and provide that path in the app.
-
----
-
-## Running from Source (Android / Pydroid 3)
-
-1. Install **Pydroid 3** on your Android device.
-2. Ensure `requests` and `kivy` are installed via Pydroid's Pip manager.
-3. Place `main.py`, `github_sync_engine.py`, and `myfont.ttf` in the same directory.
-4. Open `main.py` in Pydroid 3 and tap **Run**.
-
----
-
-## Building the Android APK (GitHub Actions)
-
-This repository is pre-configured to build a debug or signed release APK automatically on Ubuntu runners:
-
-1. Push changes to the `main` branch or open the **Actions** tab on GitHub and run **Build APK** manually via `workflow_dispatch`.
-2. *(Optional)* To produce a signed release APK instead of a debug build, add `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD` under **Settings → Secrets and variables → Actions**.
-3. Once the workflow completes, download the compiled `.apk` from the **Artifacts** section of the workflow run—or push a version tag (e.g., `v1.0.0`) to publish the `.apk` automatically to **GitHub Releases**.
-
----
-
-Designed and programmed by **Mr.T**.
+*Designed and programmed by Mr.T*

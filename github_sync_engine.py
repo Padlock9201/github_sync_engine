@@ -1,141 +1,80 @@
+# =============================================================================
+# github_sync_engine.py - Differential GitHub REST API Folder Sync Engine
+# Designed and programmed by Mr.T
+# =============================================================================
+
 import base64
 import hashlib
 from pathlib import Path
-import time
 from typing import Callable
+from urllib.parse import quote
+
 import requests
 
-API_BASE = "https://api.github.com"
-MAX_FILE_BYTES = 25 * 1024 * 1024  # 25 MB safety cap
-IGNORED_NAMES = {".git", "__pycache__", ".DS_Store", "Thumbs.db"}
-IGNORED_SUFFIXES = {".tmp", ".temp", ".bak"}
-REQUEST_DELAY_SEC = 0.4
+from sync_security import (
+    collect_local_files,
+    redact_secrets,
+    sanitize_branch_name,
+    sanitize_remote_prefix,
+    sanitize_repo_slug,
+)
 
-ProgressCallback = Callable[[int, int, str], None]
-
-
-def compute_git_blob_sha(raw_bytes: bytes) -> str:
-    """Compute Git's standard blob SHA-1 for raw file bytes."""
-    header = f"blob {len(raw_bytes)}\0".encode("utf-8")
-    return hashlib.sha1(header + raw_bytes).hexdigest()
+GITHUB_API_BASE = "https://api.github.com"
+MAX_GITHUB_FILE_BYTES = 95 * 1024 * 1024
+REQUEST_TIMEOUT = (15, 60)
 
 
-def should_skip_entry(entry: Path) -> bool:
-    """Skip hidden files/folders and common temporary/system artifacts."""
-    if entry.name.startswith(".") or entry.name in IGNORED_NAMES:
-        return True
-    if entry.is_file() and entry.suffix.lower() in IGNORED_SUFFIXES:
-        return True
-    return False
+def compute_git_blob_sha1(file_path: Path) -> str:
+    file_size = file_path.stat().st_size
+    hasher = hashlib.sha1()
+    hasher.update(f"blob {file_size}\0".encode("utf-8"))
+    with file_path.open("rb") as fh:
+        while True:
+            chunk = fh.read(262144)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
-def sanitize_relative_path(base_dir: Path, target_file: Path) -> str | None:
-    """Ensure target_file stays inside base_dir and return a clean POSIX path."""
-    resolved_base = base_dir.resolve()
-    resolved_file = target_file.resolve()
-
-    if resolved_file == resolved_base or resolved_base not in resolved_file.parents:
-        return None
-
-    rel_posix = resolved_file.relative_to(resolved_base).as_posix().lstrip("/")
-    if not rel_posix or ".." in rel_posix.split("/"):
-        return None
-    return rel_posix
-
-
-def get_existing_file_sha(
-    session: requests.Session,
-    owner: str,
-    repo: str,
-    remote_path: str,
-    branch: str,
-) -> tuple[str | None, str | None]:
-    """Return (sha, error_message). sha is None if file does not exist."""
-    url = f"{API_BASE}/repos/{owner}/{repo}/contents/{remote_path}"
-    resp = session.get(url, params={"ref": branch}, timeout=20)
-    if resp.status_code == 200:
-        data = resp.json()
-        return data.get("sha"), None
-    if resp.status_code == 404:
-        return None, None
-    return None, f"Lookup failed ({resp.status_code}): {resp.text[:160]}"
-
-
-def sync_single_file(
+def _fetch_remote_tree(
     session: requests.Session,
     owner: str,
     repo: str,
     branch: str,
-    local_file: Path,
-    remote_path: str,
-    commit_prefix: str = "Upload via app",
-) -> tuple[str, str]:
-    """
-    Compare local Git blob SHA with remote SHA; skip if unchanged, else upload.
-    Returns (status, message) where status is 'created', 'updated', 'skipped', or 'failed'.
-    """
-    try:
-        file_size = local_file.stat().st_size
-    except OSError as exc:
-        return "failed", f"Cannot read file info for {remote_path}: {exc}"
+) -> dict[str, str]:
+    encoded_branch = quote(branch, safe="")
+    ref_url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/git/ref/heads/{encoded_branch}"
+    ref_resp = session.get(ref_url, timeout=REQUEST_TIMEOUT)
 
-    if file_size > MAX_FILE_BYTES:
-        return "skipped", f"Skipped (>25 MB): {remote_path}"
+    if ref_resp.status_code in (404, 409):
+        return {}
+    if ref_resp.status_code == 401:
+        raise RuntimeError("GitHub authentication failed (401 Unauthorized). Check your token.")
+    if ref_resp.status_code == 403:
+        raise RuntimeError("GitHub access denied or rate-limited (403 Forbidden).")
+    ref_resp.raise_for_status()
 
-    try:
-        raw_bytes = local_file.read_bytes()
-    except OSError as exc:
-        return "failed", f"Permission/read error on {remote_path}: {exc}"
+    commit_sha = ref_resp.json().get("object", {}).get("sha", "")
+    if not commit_sha:
+        return {}
 
-    existing_sha, lookup_err = get_existing_file_sha(
-        session=session,
-        owner=owner,
-        repo=repo,
-        remote_path=remote_path,
-        branch=branch,
-    )
-    if lookup_err:
-        return "failed", f"{remote_path} -> {lookup_err}"
+    commit_url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/git/commits/{commit_sha}"
+    commit_resp = session.get(commit_url, timeout=REQUEST_TIMEOUT)
+    commit_resp.raise_for_status()
+    tree_sha = commit_resp.json().get("tree", {}).get("sha", "")
+    if not tree_sha:
+        return {}
 
-    local_sha = compute_git_blob_sha(raw_bytes)
-    if existing_sha and existing_sha == local_sha:
-        return "skipped", f"Unchanged (skipped): {remote_path}"
+    tree_url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/git/trees/{tree_sha}?recursive=1"
+    tree_resp = session.get(tree_url, timeout=REQUEST_TIMEOUT)
+    tree_resp.raise_for_status()
 
-    encoded_content = base64.b64encode(raw_bytes).decode("ascii")
-    payload: dict[str, str] = {
-        "message": f"{commit_prefix}: {remote_path}",
-        "content": encoded_content,
-        "branch": branch,
-    }
-    if existing_sha:
-        payload["sha"] = existing_sha
-
-    url = f"{API_BASE}/repos/{owner}/{repo}/contents/{remote_path}"
-    resp = session.put(url, json=payload, timeout=30)
-
-    if resp.status_code == 201:
-        return "created", f"Created: {remote_path}"
-    if resp.status_code == 200:
-        return "updated", f"Updated: {remote_path}"
-    if resp.status_code in (403, 429):
-        retry_after = resp.headers.get("Retry-After", "60")
-        return "failed", f"Rate/permission limit ({resp.status_code}, retry ~{retry_after}s) on {remote_path}"
-
-    return "failed", f"Failed ({resp.status_code}) on {remote_path}: {resp.text[:180]}"
-
-
-def collect_files(base_path: Path) -> list[Path]:
-    """Collect non-ignored files recursively."""
-    files: list[Path] = []
-    for item in base_path.rglob("*"):
-        rel_parts = item.parts[len(base_path.parts):]
-        if any(part.startswith(".") or part in IGNORED_NAMES for part in rel_parts):
-            continue
-        if should_skip_entry(item):
-            continue
-        if item.is_file():
-            files.append(item)
-    return files
+    remote_blobs: dict[str, str] = {}
+    for entry in tree_resp.json().get("tree", []):
+        if entry.get("type") == "blob" and entry.get("path") and entry.get("sha"):
+            remote_blobs[entry["path"]] = entry["sha"]
+    return remote_blobs
 
 
 def run_folder_upload(
@@ -145,82 +84,109 @@ def run_folder_upload(
     token: str,
     branch: str = "main",
     remote_prefix: str = "",
-    on_progress: ProgressCallback | None = None,
-) -> dict[str, object]:
-    """Run folder sync/upload and return logs plus counts."""
-    logs: list[str] = []
+    on_progress: Callable[[int, int, str], None] | None = None,
+    excluded_files: set[Path] | None = None,
+) -> dict:
     counts = {"created": 0, "updated": 0, "skipped": 0, "failed": 0}
+    logs: list[str] = []
 
-    cleaned_folder = local_folder.strip().strip('"').strip("'")
-    base_path = Path(cleaned_folder)
-    if not base_path.exists() or not base_path.is_dir():
-        msg = f"Error: Folder not found or inaccessible -> {cleaned_folder}"
-        logs.append(msg)
-        if on_progress:
-            on_progress(0, 0, msg)
+    def emit(current: int, total: int, line: str):
+        safe_line = redact_secrets(line, [token, (token or "").strip()])
+        logs.append(safe_line)
+        if callable(on_progress):
+            on_progress(current, total, safe_line)
+
+    try:
+        clean_owner = sanitize_repo_slug(owner, "Repo Owner")
+        clean_repo = sanitize_repo_slug(repo, "Repo Name")
+        clean_branch = sanitize_branch_name(branch)
+        clean_prefix = sanitize_remote_prefix(remote_prefix)
+        clean_token = (token or "").strip()
+        if not clean_token:
+            raise ValueError("GitHub access token is required.")
+
+        _root, file_items, sec_logs = collect_local_files(local_folder, excluded_files)
+        for s_log in sec_logs:
+            emit(0, max(len(file_items), 1), s_log)
+    except Exception as exc:
+        counts["failed"] += 1
+        emit(1, 1, f"[ERROR] {exc}")
         return {"counts": counts, "logs": logs}
 
-    clean_owner = owner.strip()
-    clean_repo = repo.strip()
-    clean_branch = branch.strip() or "main"
-    clean_prefix = remote_prefix.strip().strip("/").strip('"').strip("'")
-
-    if not clean_owner or not clean_repo or not token.strip():
-        msg = "Error: Owner, repository, and token are required."
-        logs.append(msg)
-        if on_progress:
-            on_progress(0, 0, msg)
+    total = len(file_items)
+    if total == 0:
+        emit(0, 0, "[INFO] No eligible files found to sync.")
         return {"counts": counts, "logs": logs}
 
-    files_to_upload = collect_files(base_path)
-    if not files_to_upload:
-        msg = f"No eligible files found inside: {base_path}"
-        logs.append(msg)
-        if on_progress:
-            on_progress(0, 0, msg)
-        return {"counts": counts, "logs": logs}
-
-    with requests.Session() as session:
-        session.headers.update({
-            "Authorization": f"Bearer {token.strip()}",
+    session = requests.Session()
+    session.headers.update(
+        {
+            "Authorization": f"Bearer {clean_token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
-        })
+            "User-Agent": "GitSync-MultiCloud-MrT/1.2.0",
+        }
+    )
 
-        total = len(files_to_upload)
-        for idx, file_path in enumerate(files_to_upload, start=1):
-            rel_path = sanitize_relative_path(base_path, file_path)
-            if not rel_path:
-                counts["skipped"] += 1
-                line = f"[{idx}/{total}] Skipped unsafe path: {file_path}"
-                logs.append(line)
-                if on_progress:
-                    on_progress(idx, total, line)
+    try:
+        emit(0, total, f"[INFO] Fetching remote tree for {clean_owner}/{clean_repo} ({clean_branch})...")
+        remote_blobs = _fetch_remote_tree(session, clean_owner, clean_repo, clean_branch)
+    except Exception as exc:
+        counts["failed"] = total
+        emit(total, total, f"[ERROR] {exc}")
+        return {"counts": counts, "logs": logs}
+
+    for idx, (abs_path, rel_posix) in enumerate(file_items, start=1):
+        remote_path = f"{clean_prefix}/{rel_posix}" if clean_prefix else rel_posix
+        try:
+            file_size = abs_path.stat().st_size
+            if file_size > MAX_GITHUB_FILE_BYTES:
+                counts["failed"] += 1
+                emit(
+                    idx,
+                    total,
+                    f"[FAILED] {remote_path} (exceeds 95 MB GitHub API limit; use Drive/OneDrive)",
+                )
                 continue
 
-            remote_path = f"{clean_prefix}/{rel_path}" if clean_prefix else rel_path
-            try:
-                status, msg = sync_single_file(
-                    session=session,
-                    owner=clean_owner,
-                    repo=clean_repo,
-                    branch=clean_branch,
-                    local_file=file_path,
-                    remote_path=remote_path,
-                )
-            except requests.RequestException as exc:
-                status, msg = "failed", f"Network error on {remote_path}: {exc}"
+            local_sha = compute_git_blob_sha1(abs_path)
+            remote_sha = remote_blobs.get(remote_path)
 
-            if status in counts:
-                counts[status] += 1
-            line = f"[{idx}/{total}] {msg}"
-            logs.append(line)
-            if on_progress:
-                on_progress(idx, total, line)
+            if remote_sha and remote_sha == local_sha:
+                counts["skipped"] += 1
+                emit(idx, total, f"[SKIP] {remote_path} (unchanged)")
+                continue
 
-            if idx < total:
-                time.sleep(REQUEST_DELAY_SEC)
+            encoded_b64 = base64.b64encode(abs_path.read_bytes()).decode("ascii")
+            encoded_remote = "/".join(quote(seg, safe="") for seg in remote_path.split("/"))
+            put_url = f"{GITHUB_API_BASE}/repos/{clean_owner}/{clean_repo}/contents/{encoded_remote}"
+
+            payload: dict = {
+                "message": f"{'Update' if remote_sha else 'Add'} {remote_path} via GitSync",
+                "content": encoded_b64,
+                "branch": clean_branch,
+            }
+            if remote_sha:
+                payload["sha"] = remote_sha
+
+            resp = session.put(put_url, json=payload, timeout=REQUEST_TIMEOUT)
+            if resp.status_code in (200, 201):
+                if remote_sha or resp.status_code == 200:
+                    counts["updated"] += 1
+                    emit(idx, total, f"[UPDATED] {remote_path}")
+                else:
+                    counts["created"] += 1
+                    emit(idx, total, f"[CREATED] {remote_path}")
+            else:
+                counts["failed"] += 1
+                err_msg = ""
+                try:
+                    err_msg = resp.json().get("message", "")
+                except Exception:
+                    err_msg = resp.text[:140]
+                emit(idx, total, f"[FAILED] {remote_path} (HTTP {resp.status_code}: {err_msg})")
+        except Exception as exc:
+            counts["failed"] += 1
+            emit(idx, total, f"[FAILED] {remote_path} ({exc})")
 
     return {"counts": counts, "logs": logs}
-
-# Designed and programmed by Mr.T
